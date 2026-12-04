@@ -1,31 +1,39 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
-
-import 'firebase_options.dart';
-import 'splash_screen.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'services/device_service.dart';
+import 'theme/app_theme.dart';
+import 'screens/auth_screen.dart';
+import 'screens/main_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  final bool skipLogin = (prefs.getBool('citrisoil_logged_in') ?? false) &&
+      (prefs.getBool('citrisoil_remember_me') ?? false);
 
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => DeviceService(),
+      child: CitriSoilApp(initialLoggedIn: skipLogin),
+    ),
   );
-
-  runApp(const MyApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class CitriSoilApp extends StatelessWidget {
+  final bool initialLoggedIn;
+  const CitriSoilApp({super.key, this.initialLoggedIn = false});
 
   @override
   Widget build(BuildContext context) {
+    final isDark = context.watch<DeviceService>().isDarkMode;
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Citrus IoT',
-      theme: ThemeData(
-        fontFamily: 'sans-serif',
-      ),
-      home: const SplashScreen(),
+      title: 'CitriSoil Monitor',
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+      home: initialLoggedIn ? const MainShell() : const AuthScreen(),
     );
   }
 }
