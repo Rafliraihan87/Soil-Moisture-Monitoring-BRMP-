@@ -5,8 +5,84 @@ import '../services/device_service.dart';
 import '../theme/app_theme.dart';
 import 'auth_screen.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  String _userName = 'Alex Rivera';
+  String _userEmail = 'alex@example.com';
+  String _userRole = 'Field Operator';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserProfile();
+  }
+
+  Future<void> _loadUserProfile() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _userName = prefs.getString('citrisoil_user_name') ?? 'Alex Rivera';
+      _userEmail = prefs.getString('citrisoil_user_email') ?? 'alex@example.com';
+      _userRole = prefs.getString('citrisoil_user_role') ?? 'Field Operator';
+    });
+  }
+
+  Future<void> _showEditProfileDialog() async {
+    final nameCtrl = TextEditingController(text: _userName);
+    final roleCtrl = TextEditingController(text: _userRole);
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit profile', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Full name'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: roleCtrl,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Role / Position'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved == true && nameCtrl.text.trim().isNotEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      final newName = nameCtrl.text.trim();
+      final newRole = roleCtrl.text.trim().isEmpty ? 'Field Operator' : roleCtrl.text.trim();
+      await prefs.setString('citrisoil_user_name', newName);
+      await prefs.setString('citrisoil_user_role', newRole);
+      if (!mounted) return;
+      setState(() {
+        _userName = newName;
+        _userRole = newRole;
+      });
+    }
+
+    nameCtrl.dispose();
+    roleCtrl.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -17,6 +93,14 @@ class SettingsScreen extends StatelessWidget {
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final iconBg = isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+
+    final initials = _userName
+        .split(' ')
+        .where((e) => e.isNotEmpty)
+        .take(2)
+        .map((e) => e[0].toUpperCase())
+        .join();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -28,8 +112,64 @@ class SettingsScreen extends StatelessWidget {
           const Text('Settings', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(
-            'Device connections, battery and appearance.',
-            style: TextStyle(fontSize: 13, color: isDark ? AppColors.darkMuted : AppColors.lightMuted),
+            'Account, device connections, battery and appearance.',
+            style: TextStyle(fontSize: 13, color: muted),
+          ),
+          const SizedBox(height: 18),
+
+          // Account Profile Card
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: AppColors.lightBotanical,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    initials.isEmpty ? 'CS' : initials,
+                    style: const TextStyle(color: AppColors.darkLeaf, fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_userName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                      const SizedBox(height: 2),
+                      Text(_userEmail, style: AppTheme.monoStyle(context, size: 10.5)),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: iconBg,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          _userRole.toUpperCase(),
+                          style: AppTheme.monoStyle(context, size: 9, color: leaf, weight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: _showEditProfileDialog,
+                  icon: Icon(Icons.edit_outlined, size: 19, color: leaf),
+                  tooltip: 'Edit profile',
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 20),
 
@@ -127,7 +267,6 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 20),
 
-          // Tombol Log Out
           SizedBox(
             width: double.infinity,
             height: 50,

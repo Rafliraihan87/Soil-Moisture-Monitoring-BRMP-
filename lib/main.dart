@@ -1,28 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'services/device_service.dart';
 import 'theme/app_theme.dart';
-import 'screens/auth_screen.dart';
-import 'screens/main_shell.dart';
+import 'screens/splash_screen.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final prefs = await SharedPreferences.getInstance();
-  final bool skipLogin = (prefs.getBool('citrisoil_logged_in') ?? false) &&
-      (prefs.getBool('citrisoil_remember_me') ?? false);
-
   runApp(
     ChangeNotifierProvider(
       create: (_) => DeviceService(),
-      child: CitriSoilApp(initialLoggedIn: skipLogin),
+      child: const CitriSoilApp(),
     ),
   );
 }
 
 class CitriSoilApp extends StatelessWidget {
-  final bool initialLoggedIn;
-  const CitriSoilApp({super.key, this.initialLoggedIn = false});
+  const CitriSoilApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +26,7 @@ class CitriSoilApp extends StatelessWidget {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-      home: initialLoggedIn ? const MainShell() : const AuthScreen(),
+      home: const SplashScreen(),
     );
   }
 }

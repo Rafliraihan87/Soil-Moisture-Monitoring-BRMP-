@@ -172,6 +172,10 @@ class _AuthScreenState extends State<AuthScreen> {
       await prefs.setBool('citrisoil_logged_in', true);
       await prefs.setBool('citrisoil_remember_me', _rememberMe);
       await prefs.setString('citrisoil_user_email', email);
+
+      if (!mounted) return;
+      _goToHome();
+      return;
     }
 
     setState(() {

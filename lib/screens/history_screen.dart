@@ -1,10 +1,10 @@
-// lib/screens/history_screen.dart
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
-import '../models/soil_models.dart';
 import '../services/device_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/botanical_widgets.dart';
 import 'session_detail_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -16,24 +16,45 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   bool showMoisture = true;
-  int selectedPointIndex = 0;
+  String selectedFilterPlot = 'All';
+  int? selectedPointIndex;
 
   @override
   Widget build(BuildContext context) {
     final service = context.watch<DeviceService>();
-    final sessions = service.sessions;
+    final allSessions = service.sessions;
+
+    final filterOptions = <String>{'All', ...service.plantOptions, ...allSessions.map((s) => s.plantName)}.toList();
+
+    final sessions = selectedFilterPlot == 'All'
+        ? allSessions
+        : allSessions.where((s) => s.plantName.toLowerCase() == selectedFilterPlot.toLowerCase()).toList();
+
+    final chronological = sessions.reversed.toList();
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final leaf = isDark ? AppColors.darkLeaf : AppColors.lightLeaf;
     final citrus = isDark ? AppColors.darkCitrus : AppColors.lightCitrus;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
     final accent = showMoisture ? leaf : citrus;
 
-    final values = sessions.reversed.map((s) => showMoisture ? s.avgMoisture : s.avgTemp).toList();
+    final values = chronological.map((s) => showMoisture ? s.avgMoisture : s.avgTemp).toList();
+    final activeIdx = values.isEmpty
+        ? 0
+        : (selectedPointIndex != null && selectedPointIndex! < values.length
+            ? selectedPointIndex!
+            : values.length - 1);
+
     final avg = values.isEmpty ? 0.0 : values.reduce((a, b) => a + b) / values.length;
     final min = values.isEmpty ? 0.0 : values.reduce((a, b) => a < b ? a : b);
     final max = values.isEmpty ? 0.0 : values.reduce((a, b) => a > b ? a : b);
     final unit = showMoisture ? '%' : ' °C';
+
+    final dateRangeText = chronological.isNotEmpty
+        ? '${DateFormat('dd MMM').format(chronological.first.timestamp).toUpperCase()} · ${DateFormat('dd MMM').format(chronological.last.timestamp).toUpperCase()}'
+        : '--';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -46,9 +67,50 @@ class _HistoryScreenState extends State<HistoryScreen> {
           const SizedBox(height: 4),
           Text(
             'Compare soil readings across saved sessions.',
-            style: TextStyle(fontSize: 13, color: isDark ? AppColors.darkMuted : AppColors.lightMuted),
+            style: TextStyle(fontSize: 13, color: muted),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+
+          // Plot Filter Chips
+          SizedBox(
+            height: 34,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: filterOptions.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, idx) {
+                final plot = filterOptions[idx];
+                final active = plot == selectedFilterPlot;
+                return GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      selectedFilterPlot = plot;
+                      selectedPointIndex = null;
+                    });
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: active ? (isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft) : surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: active ? leaf : border),
+                    ),
+                    child: Text(
+                      plot,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                        color: active ? leaf : muted,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
 
           // Moisture / Temperature Switcher
           Container(
@@ -66,106 +128,222 @@ class _HistoryScreenState extends State<HistoryScreen> {
           ),
           const SizedBox(height: 16),
 
-          // Chart Card
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(showMoisture ? 'Soil moisture' : 'Soil temperature', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                    Text('28 NOV · 04 DEC', style: AppTheme.monoStyle(context, size: 10)),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  height: 135,
-                  width: double.infinity,
-                  child: CustomPaint(
-                    painter: _SparklinePainter(
-                      values: values.isEmpty ? [41.3, 42.4, 42.8] : values,
-                      lineColor: accent,
-                      gridColor: border,
-                      badgeBg: showMoisture ? (isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft) : (isDark ? AppColors.darkCitrusSoft : AppColors.lightCitrusSoft),
-                      unit: showMoisture ? '%' : '°C',
+          if (sessions.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: border),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft,
+                      borderRadius: BorderRadius.circular(14),
                     ),
+                    child: Icon(Icons.eco_outlined, color: leaf, size: 24),
                   ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'No sessions for $selectedFilterPlot',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Select another plot filter or start a new measurement on this block.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, color: muted),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            // Interactive Chart Card dengan Animasi Garis
+            StaggeredEntrance(
+              index: 0,
+              child: Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: border),
                 ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _statCol(context, 'AVG', '${avg.toStringAsFixed(1)}$unit', accent),
-                    _statCol(context, 'MIN', '${min.toStringAsFixed(1)}$unit', isDark ? AppColors.darkText : AppColors.lightText),
-                    _statCol(context, 'MAX', '${max.toStringAsFixed(1)}$unit', isDark ? AppColors.darkText : AppColors.lightText),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(showMoisture ? 'Soil moisture' : 'Soil temperature', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        Text(dateRangeText, style: AppTheme.monoStyle(context, size: 10)),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        return GestureDetector(
+                          onTapDown: (details) {
+                            if (values.isEmpty) return;
+                            final dx = details.localPosition.dx;
+                            final width = constraints.maxWidth;
+                            int nearest = 0;
+                            double bestDist = double.infinity;
+                            for (int i = 0; i < values.length; i++) {
+                              final px = values.length == 1
+                                  ? width / 2
+                                  : (i / (values.length - 1)) * (width - 36) + 18;
+                              final dist = (dx - px).abs();
+                              if (dist < bestDist) {
+                                bestDist = dist;
+                                nearest = i;
+                              }
+                            }
+                            HapticFeedback.selectionClick();
+                            setState(() => selectedPointIndex = nearest);
+                          },
+                          child: SizedBox(
+                            height: 150,
+                            width: double.infinity,
+                            child: TweenAnimationBuilder<double>(
+                              key: ValueKey('$showMoisture-$selectedFilterPlot-${values.length}'),
+                              tween: Tween<double>(begin: 0.0, end: 1.0),
+                              duration: const Duration(milliseconds: 520),
+                              curve: Curves.easeOutCubic,
+                              builder: (_, drawProgress, __) {
+                                return CustomPaint(
+                                  painter: _InteractiveSparklinePainter(
+                                    values: values,
+                                    selectedIndex: activeIdx,
+                                    drawProgress: drawProgress,
+                                    lineColor: accent,
+                                    gridColor: border,
+                                    badgeBg: showMoisture
+                                        ? (isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft)
+                                        : (isDark ? AppColors.darkCitrusSoft : AppColors.lightCitrusSoft),
+                                    badgeTextColor: accent,
+                                    unit: showMoisture ? '%' : ' °C',
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (chronological.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(DateFormat('dd MMM').format(chronological.first.timestamp).toUpperCase(), style: AppTheme.monoStyle(context, size: 9.5)),
+                          Text(
+                            '${DateFormat('dd MMM · HH:mm').format(chronological[activeIdx].timestamp).toUpperCase()} (${chronological[activeIdx].plantName})',
+                            style: AppTheme.monoStyle(context, size: 9.5, color: accent, weight: FontWeight.w600),
+                          ),
+                          Text(DateFormat('dd MMM').format(chronological.last.timestamp).toUpperCase(), style: AppTheme.monoStyle(context, size: 9.5)),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _statCol(context, 'AVG', '${avg.toStringAsFixed(1)}$unit', accent),
+                        _statCol(context, 'MIN', '${min.toStringAsFixed(1)}$unit', isDark ? AppColors.darkText : AppColors.lightText),
+                        _statCol(context, 'MAX', '${max.toStringAsFixed(1)}$unit', isDark ? AppColors.darkText : AppColors.lightText),
+                      ],
+                    ),
                   ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Measurement sessions', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                Text('${sessions.length} SESSIONS', style: AppTheme.monoStyle(context, size: 10)),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            StaggeredEntrance(
+              index: 1,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: border),
+                ),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: sessions.length,
+                  separatorBuilder: (_, __) => Divider(height: 1, color: border),
+                  itemBuilder: (context, i) {
+                    final item = sessions[i];
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => SessionDetailScreen(session: item)),
+                      ),
+                      leading: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.access_time_rounded, size: 18, color: leaf),
+                      ),
+                      title: Text(
+                        '${DateFormat('dd MMM yyyy').format(item.timestamp)} · ${item.plantName}',
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                      subtitle: Text(
+                        '${DateFormat('HH:mm').format(item.timestamp)} · ~${item.durationSeconds} s average',
+                        style: AppTheme.monoStyle(context, size: 10),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${item.avgMoisture.toStringAsFixed(1)}% · ${item.avgTemp.toStringAsFixed(1)} °C',
+                            style: AppTheme.monoStyle(
+                              context,
+                              size: 11,
+                              color: isDark ? AppColors.darkText : AppColors.lightText,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.chevron_right_rounded, size: 18),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(Icons.info_outline, size: 14, color: muted),
+                const SizedBox(width: 6),
+                Text(
+                  'Tap any chart point or a session to inspect its readings.',
+                  style: TextStyle(fontSize: 11.5, color: muted),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 20),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Measurement sessions', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-              Text('RECENT', style: AppTheme.monoStyle(context, size: 10)),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          Container(
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: border),
-            ),
-            child: ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: sessions.length,
-              separatorBuilder: (_, __) => Divider(height: 1, color: border),
-              itemBuilder: (context, i) {
-                final item = sessions[i];
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => SessionDetailScreen(session: item)),
-                  ),
-                  leading: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(Icons.access_time_rounded, size: 18, color: leaf),
-                  ),
-                  title: Text(DateFormat('dd MMM yyyy').format(item.timestamp), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                  subtitle: Text('${DateFormat('HH:mm').format(item.timestamp)} · ~${item.durationSeconds} s average', style: AppTheme.monoStyle(context, size: 10)),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${item.avgMoisture.toStringAsFixed(1)}% · ${item.avgTemp.toStringAsFixed(1)} °C',
-                        style: AppTheme.monoStyle(context, size: 11, color: isDark ? AppColors.darkText : AppColors.lightText, weight: FontWeight.w600),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.chevron_right_rounded, size: 18),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
+          ],
         ],
       ),
     );
@@ -207,26 +385,36 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 }
 
-class _SparklinePainter extends CustomPainter {
+class _InteractiveSparklinePainter extends CustomPainter {
   final List<double> values;
+  final int selectedIndex;
+  final double drawProgress;
   final Color lineColor;
   final Color gridColor;
   final Color badgeBg;
+  final Color badgeTextColor;
   final String unit;
 
-  _SparklinePainter({
+  _InteractiveSparklinePainter({
     required this.values,
+    required this.selectedIndex,
+    this.drawProgress = 1.0,
     required this.lineColor,
     required this.gridColor,
     required this.badgeBg,
+    required this.badgeTextColor,
     required this.unit,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final gridPaint = Paint()..color = gridColor..strokeWidth = 1;
+    const double topPad = 28;
+    const double bottomPad = 14;
+    final chartHeight = size.height - topPad - bottomPad;
+
     for (int i = 0; i <= 3; i++) {
-      final y = (size.height / 3) * i;
+      final y = topPad + (chartHeight / 3) * i;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
@@ -237,27 +425,99 @@ class _SparklinePainter extends CustomPainter {
 
     final points = <Offset>[];
     for (int i = 0; i < values.length; i++) {
-      final x = values.length == 1 ? size.width / 2 : (i / (values.length - 1)) * (size.width - 24) + 12;
-      final y = size.height - ((values[i] - minV) / span) * (size.height - 28) - 10;
+      final x = values.length == 1
+          ? size.width / 2
+          : (i / (values.length - 1)) * (size.width - 36) + 18;
+      final y = topPad + chartHeight - ((values[i] - minV) / span) * chartHeight;
       points.add(Offset(x, y));
+    }
+
+    if (points.length > 1 && drawProgress > 0.85) {
+      final areaPath = Path()..moveTo(points.first.dx, topPad + chartHeight);
+      for (final p in points) {
+        areaPath.lineTo(p.dx, p.dy);
+      }
+      areaPath.lineTo(points.last.dx, topPad + chartHeight);
+      areaPath.close();
+
+      final areaPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [lineColor.withOpacity(0.18), lineColor.withOpacity(0.0)],
+        ).createShader(Rect.fromLTWH(0, topPad, size.width, chartHeight));
+      canvas.drawPath(areaPath, areaPaint);
     }
 
     final linePaint = Paint()
       ..color = lineColor
-      ..strokeWidth = 2.2
+      ..strokeWidth = 2.3
+      ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
 
-    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    final fullPath = Path()..moveTo(points.first.dx, points.first.dy);
     for (int i = 1; i < points.length; i++) {
-      path.lineTo(points[i].dx, points[i].dy);
+      fullPath.lineTo(points[i].dx, points[i].dy);
     }
-    canvas.drawPath(path, linePaint);
 
-    for (int i = 0; i < points.length; i++) {
-      canvas.drawCircle(points[i], i == points.length - 1 ? 4.5 : 3.2, Paint()..color = lineColor);
+    final animatedPath = Path();
+    for (final metric in fullPath.computeMetrics()) {
+      animatedPath.addPath(
+        metric.extractPath(0, metric.length * drawProgress),
+        Offset.zero,
+      );
+    }
+    canvas.drawPath(animatedPath, linePaint);
+
+    if (drawProgress > 0.85) {
+      for (int i = 0; i < points.length; i++) {
+        final isSelected = i == selectedIndex;
+        if (isSelected) {
+          canvas.drawLine(
+            Offset(points[i].dx, topPad),
+            Offset(points[i].dx, topPad + chartHeight),
+            Paint()..color = lineColor.withOpacity(0.35)..strokeWidth = 1.2,
+          );
+          canvas.drawCircle(points[i], 7, Paint()..color = lineColor.withOpacity(0.22));
+        }
+        canvas.drawCircle(points[i], isSelected ? 4.5 : 3.2, Paint()..color = lineColor);
+      }
+
+      final activePoint = points[selectedIndex];
+      final labelText = '${values[selectedIndex].toStringAsFixed(1)}$unit';
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: labelText,
+          style: TextStyle(color: badgeTextColor, fontSize: 10.5, fontWeight: FontWeight.w700),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final pillW = textPainter.width + 14;
+      final pillH = textPainter.height + 6;
+      final pillX = (activePoint.dx - pillW / 2).clamp(4.0, size.width - pillW - 4.0);
+      final pillY = (activePoint.dy - pillH - 10).clamp(2.0, size.height - pillH);
+
+      final pillRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(pillX, pillY, pillW, pillH),
+        const Radius.circular(8),
+      );
+      canvas.drawRRect(pillRect, Paint()..color = badgeBg);
+      canvas.drawRRect(
+        pillRect,
+        Paint()
+          ..color = lineColor.withOpacity(0.45)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+      textPainter.paint(canvas, Offset(pillX + 7, pillY + 3));
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _InteractiveSparklinePainter oldDelegate) =>
+      oldDelegate.selectedIndex != selectedIndex ||
+      oldDelegate.drawProgress != drawProgress ||
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.values != values;
 }

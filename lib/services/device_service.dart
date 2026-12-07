@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/soil_models.dart';
 
 class DeviceService extends ChangeNotifier {
@@ -9,7 +11,7 @@ class DeviceService extends ChangeNotifier {
 
   bool isOnline = false;
   bool isMqttConnected = false;
-  bool isDarkMode = true;
+  bool isDarkMode = false; // Default Light Mode
 
   // Sensor & Battery State (dari ESP32 INA219 + RS485)
   double liveMoisture = 42.8;
@@ -17,6 +19,11 @@ class DeviceService extends ChangeNotifier {
   int batteryPercent = 78;
   double batteryVolt = 3.91;
   bool isCharging = false;
+  bool isBatteryDepleted = false;
+
+  // Plot / Tanaman Aktif (Shared dengan ESP32)
+  List<String> plantOptions = ['Jeruk Keprok', 'Jeruk Siam', 'Jeruk Nipis', 'Blok A-1'];
+  String selectedPlant = 'Jeruk Keprok';
 
   // Measurement Session State (Shared across all users)
   SessionState sessionState = SessionState.idle;
@@ -70,11 +77,29 @@ class DeviceService extends ChangeNotifier {
   Timer? _sessionTimer;
 
   DeviceService() {
+    _loadThemePreference();
     startPolling();
   }
 
-  void toggleTheme(bool dark) {
+  Future<void> _loadThemePreference() async {
+    final prefs = await SharedPreferences.getInstance();
+    isDarkMode = prefs.getBool('citrisoil_dark_mode') ?? false;
+    notifyListeners();
+  }
+
+  Future<void> toggleTheme(bool dark) async {
     isDarkMode = dark;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('citrisoil_dark_mode', dark);
+  }
+
+  void selectPlant(String plant) {
+    if (sessionState == SessionState.measuring) return;
+    selectedPlant = plant;
+    if (!plantOptions.contains(plant)) {
+      plantOptions.add(plant);
+    }
     notifyListeners();
   }
 
@@ -95,11 +120,21 @@ class DeviceService extends ChangeNotifier {
         batteryPercent = (data['baterai_persen'] as num?)?.toInt() ?? batteryPercent;
         isCharging = data['charging'] == true;
         isMqttConnected = data['hotspot_login'] == true;
+        isBatteryDepleted = (data['baterai_habis'] == true) ||
+            (!isCharging && batteryPercent <= 0 && batteryVolt > 0 && batteryVolt <= 3.25);
 
-        // Sinkronisasi jika perangkat ESP32 sedang mengukur (dari tombol TFT atau akun lain)
+        final String? espPlant = data['tanaman']?.toString();
+        if (espPlant != null && espPlant.isNotEmpty && sessionState != SessionState.measuring) {
+          if (!plantOptions.contains(espPlant)) {
+            plantOptions.add(espPlant);
+          }
+          selectedPlant = espPlant;
+        }
+
+        // Sinkronisasi sesi pengukuran aktif dari ESP32 (jika dimulai dari layar TFT atau akun lain)
         final bool deviceMeasuring = data['sedang_mengukur'] == true;
         if (deviceMeasuring && sessionState != SessionState.measuring) {
-          _beginLocalTracking(syncOnly: true);
+          _beginLocalTracking();
         } else if (!deviceMeasuring && sessionState == SessionState.measuring) {
           await fetchHistoryFromDevice();
           sessionState = SessionState.completed;
@@ -113,14 +148,18 @@ class DeviceService extends ChangeNotifier {
     }
   }
 
-  Future<void> startMeasurement({String plant = 'UMUM'}) async {
+  Future<void> startMeasurement() async {
+    if (isBatteryDepleted) return;
+    HapticFeedback.mediumImpact();
+
+    final encodedPlant = Uri.encodeComponent(selectedPlant);
     try {
-      await http.get(Uri.parse('$baseUrl/start?plant=$plant&duration=1')).timeout(const Duration(seconds: 2));
+      await http.get(Uri.parse('$baseUrl/start?plant=$encodedPlant&duration=1')).timeout(const Duration(seconds: 2));
     } catch (_) {}
-    _beginLocalTracking(syncOnly: false);
+    _beginLocalTracking();
   }
 
-  void _beginLocalTracking({required bool syncOnly}) {
+  void _beginLocalTracking() {
     sessionState = SessionState.measuring;
     elapsedSeconds = 0;
     _sampleMoistures.clear();
@@ -130,15 +169,20 @@ class DeviceService extends ChangeNotifier {
     notifyListeners();
 
     _sessionTimer?.cancel();
-    _sessionTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+    _sessionTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       elapsedSeconds++;
       _sampleMoistures.add(liveMoisture);
       _sampleTemps.add(liveTemp);
+
+      if (elapsedSeconds == windowTargetSeconds) {
+        HapticFeedback.lightImpact(); // Getaran penanda window 10 detik tercapai
+      }
       notifyListeners();
     });
   }
 
   Future<void> stopMeasurement() async {
+    HapticFeedback.mediumImpact();
     _sessionTimer?.cancel();
     try {
       await http.get(Uri.parse('$baseUrl/stop')).timeout(const Duration(seconds: 2));
@@ -160,7 +204,7 @@ class DeviceService extends ChangeNotifier {
 
     final saved = SoilSession(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
-      plantName: 'Citrus Plot',
+      plantName: selectedPlant,
       timestamp: DateTime.now(),
       durationSeconds: elapsedSeconds,
       avgMoisture: double.parse(avgM.toStringAsFixed(1)),
@@ -175,12 +219,6 @@ class DeviceService extends ChangeNotifier {
     sessions.insert(0, saved);
     sessionState = SessionState.completed;
     await fetchHistoryFromDevice();
-    notifyListeners();
-  }
-
-  void resetToReady() {
-    sessionState = SessionState.idle;
-    elapsedSeconds = 0;
     notifyListeners();
   }
 
