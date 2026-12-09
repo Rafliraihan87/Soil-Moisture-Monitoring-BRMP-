@@ -235,6 +235,40 @@ class DeviceService extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Update metadata sesi (plot/tanaman & catatan lapangan) tanpa mengubah nilai sensor
+  void updateSessionMetadata(String sessionId, {required String plantName, required String notes}) {
+    final idx = sessions.indexWhere((s) => s.id == sessionId);
+    if (idx == -1) return;
+
+    final cleanPlant = plantName.trim().isEmpty ? 'Jeruk Keprok' : plantName.trim();
+    if (!plantOptions.contains(cleanPlant)) {
+      plantOptions.add(cleanPlant);
+    }
+
+    sessions[idx] = sessions[idx].copyWith(
+      plantName: cleanPlant,
+      notes: notes.trim(),
+    );
+
+    if (lastCompletedSession?.id == sessionId) {
+      lastCompletedSession = sessions[idx];
+    }
+    notifyListeners();
+  }
+
+  /// Hapus sesi pengujian dari daftar riwayat
+  void deleteSession(String sessionId) {
+    sessions.removeWhere((s) => s.id == sessionId);
+    if (lastCompletedSession?.id == sessionId) {
+      lastCompletedSession = null;
+      if (sessionState == SessionState.completed) {
+        sessionState = SessionState.idle;
+      }
+    }
+    HapticFeedback.mediumImpact();
+    notifyListeners();
+  }
+
   double get currentAvgMoisture => _sampleMoistures.isEmpty
       ? liveMoisture
       : _sampleMoistures.reduce((a, b) => a + b) / _sampleMoistures.length;

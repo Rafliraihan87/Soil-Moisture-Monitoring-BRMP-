@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,8 +14,8 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  String _userName = 'Alex Rivera';
-  String _userEmail = 'alex@example.com';
+  String _userName = 'Field Operator';
+  String _userEmail = 'operator@citrisoil.id';
   String _userRole = 'Field Operator';
 
   @override
@@ -25,10 +26,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadUserProfile() async {
     final prefs = await SharedPreferences.getInstance();
+    final firebaseUser = FirebaseAuth.instance.currentUser;
     if (!mounted) return;
     setState(() {
-      _userName = prefs.getString('citrisoil_user_name') ?? 'Alex Rivera';
-      _userEmail = prefs.getString('citrisoil_user_email') ?? 'alex@example.com';
+      _userName = (firebaseUser?.displayName?.isNotEmpty == true)
+          ? firebaseUser!.displayName!
+          : (prefs.getString('citrisoil_user_name') ?? 'Field Operator');
+      _userEmail = firebaseUser?.email ?? prefs.getString('citrisoil_user_email') ?? 'operator@citrisoil.id';
       _userRole = prefs.getString('citrisoil_user_role') ?? 'Field Operator';
     });
   }
@@ -71,6 +75,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final prefs = await SharedPreferences.getInstance();
       final newName = nameCtrl.text.trim();
       final newRole = roleCtrl.text.trim().isEmpty ? 'Field Operator' : roleCtrl.text.trim();
+      await FirebaseAuth.instance.currentUser?.updateDisplayName(newName);
       await prefs.setString('citrisoil_user_name', newName);
       await prefs.setString('citrisoil_user_role', newRole);
       if (!mounted) return;
@@ -117,7 +122,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 18),
 
-          // Account Profile Card
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -272,8 +276,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             height: 50,
             child: OutlinedButton.icon(
               onPressed: () async {
-                final prefs = await SharedPreferences.getInstance();
-                await prefs.setBool('citrisoil_logged_in', false);
+                await FirebaseAuth.instance.signOut();
                 if (!context.mounted) return;
                 Navigator.pushAndRemoveUntil(
                   context,

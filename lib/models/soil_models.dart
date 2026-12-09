@@ -3,6 +3,7 @@ enum SessionState { idle, measuring, completed, stoppedEarly }
 class SoilSession {
   final String id;
   final String plantName;
+  final String notes;
   final DateTime timestamp;
   final int durationSeconds;
   final double avgMoisture;
@@ -14,7 +15,8 @@ class SoilSession {
 
   SoilSession({
     required this.id,
-    required this.plantName,
+    this.plantName = 'Jeruk Keprok',
+    this.notes = '',
     required this.timestamp,
     required this.durationSeconds,
     required this.avgMoisture,
@@ -25,20 +27,42 @@ class SoilSession {
     required this.maxTemp,
   });
 
-  factory SoilSession.fromJson(Map<String, dynamic> json) {
-    final avgM = (json['kelembapan_rata'] as num?)?.toDouble() ?? 0.0;
-    final avgT = (json['suhu_rata'] as num?)?.toDouble() ?? 0.0;
+  SoilSession copyWith({
+    String? plantName,
+    String? notes,
+  }) {
     return SoilSession(
-      id: json['waktu']?.toString() ?? DateTime.now().toIso8601String(),
-      plantName: json['tanaman']?.toString() ?? 'UMUM',
-      timestamp: DateTime.now(),
-      durationSeconds: ((json['durasi_menit'] as num?)?.toInt() ?? 1) * 10,
-      avgMoisture: avgM,
-      minMoisture: (json['kelembapan_min'] as num?)?.toDouble() ?? (avgM - 0.5),
-      maxMoisture: (json['kelembapan_max'] as num?)?.toDouble() ?? (avgM + 0.4),
-      avgTemp: avgT,
-      minTemp: (json['suhu_min'] as num?)?.toDouble() ?? (avgT - 0.2),
-      maxTemp: (json['suhu_max'] as num?)?.toDouble() ?? (avgT + 0.1),
+      id: id,
+      plantName: plantName ?? this.plantName,
+      notes: notes ?? this.notes,
+      timestamp: timestamp,
+      durationSeconds: durationSeconds,
+      avgMoisture: avgMoisture,
+      minMoisture: minMoisture,
+      maxMoisture: maxMoisture,
+      avgTemp: avgTemp,
+      minTemp: minTemp,
+      maxTemp: maxTemp,
+    );
+  }
+
+  factory SoilSession.fromJson(Map<String, dynamic> json) {
+    final m = (json['kelembapan'] as num?)?.toDouble() ?? 0.0;
+    final t = (json['suhu'] as num?)?.toDouble() ?? 0.0;
+    return SoilSession(
+      id: json['id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      plantName: json['tanaman']?.toString() ?? 'Jeruk Keprok',
+      notes: json['catatan']?.toString() ?? '',
+      timestamp: json['waktu'] != null
+          ? DateTime.tryParse(json['waktu'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      durationSeconds: (json['durasi'] as num?)?.toInt() ?? 10,
+      avgMoisture: m,
+      minMoisture: (json['min_kelembapan'] as num?)?.toDouble() ?? m,
+      maxMoisture: (json['max_kelembapan'] as num?)?.toDouble() ?? m,
+      avgTemp: t,
+      minTemp: (json['min_suhu'] as num?)?.toDouble() ?? t,
+      maxTemp: (json['max_suhu'] as num?)?.toDouble() ?? t,
     );
   }
 }

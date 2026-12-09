@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,24 +28,27 @@ class _SplashScreenState extends State<SplashScreen> {
 
     await Future.delayed(const Duration(milliseconds: 500));
     if (!mounted) return;
-    setState(() => _statusText = 'Syncing device telemetry...');
+    setState(() => _statusText = 'Checking account & telemetry...');
 
-    // Coba ambil pembacaan awal dari ESP32 & periksa sesi login secara paralel
     final prefsFuture = SharedPreferences.getInstance();
     final telemetryFuture = deviceService.fetchDeviceStatus();
-    final minSplashDelay = Future.delayed(const Duration(milliseconds: 1100));
+    final minSplashDelay = Future.delayed(const Duration(milliseconds: 1000));
 
     final results = await Future.wait([prefsFuture, telemetryFuture, minSplashDelay]);
     final prefs = results[0] as SharedPreferences;
 
-    final bool isLoggedIn = prefs.getBool('citrisoil_logged_in') ?? false;
-    final bool rememberMe = prefs.getBool('citrisoil_remember_me') ?? false;
+    final user = FirebaseAuth.instance.currentUser;
+    final bool rememberMe = prefs.getBool('citrisoil_remember_me') ?? true;
+
+    if (user != null && !rememberMe) {
+      await FirebaseAuth.instance.signOut();
+    }
+
+    final bool hasValidSession = FirebaseAuth.instance.currentUser != null;
 
     if (!mounted) return;
 
-    final Widget nextScreen = (isLoggedIn && rememberMe)
-        ? const MainShell()
-        : const AuthScreen();
+    final Widget nextScreen = hasValidSession ? const MainShell() : const AuthScreen();
 
     Navigator.pushReplacement(
       context,
@@ -71,7 +75,6 @@ class _SplashScreenState extends State<SplashScreen> {
           child: Column(
             children: [
               const Spacer(),
-              // Logo Badge
               Container(
                 width: 68,
                 height: 68,
