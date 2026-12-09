@@ -19,6 +19,16 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<DeviceService>().connectMqtt();
+      }
+    });
+  }
+
   void _onNavigate(int index) {
     final service = context.read<DeviceService>();
     if (service.sessionState == SessionState.measuring && index != 1) {

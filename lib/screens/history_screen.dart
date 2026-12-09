@@ -288,8 +288,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   separatorBuilder: (_, __) => Divider(height: 1, color: border),
                   itemBuilder: (context, i) {
                     final item = sessions[i];
+                    final sessionCurve = showMoisture ? item.effectiveMoistureSamples : item.effectiveTempSamples;
                     return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => SessionDetailScreen(session: item)),
@@ -307,9 +308,27 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         '${DateFormat('dd MMM yyyy').format(item.timestamp)} · ${item.plantName}',
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                       ),
-                      subtitle: Text(
-                        '${DateFormat('HH:mm').format(item.timestamp)} · ~${item.durationSeconds} s average',
-                        style: AppTheme.monoStyle(context, size: 10),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            Text(
+                              '${DateFormat('HH:mm').format(item.timestamp)} · ~${item.durationSeconds} s',
+                              style: AppTheme.monoStyle(context, size: 10),
+                            ),
+                            const SizedBox(width: 10),
+                            SizedBox(
+                              width: 58,
+                              height: 18,
+                              child: CustomPaint(
+                                painter: _MiniSessionSparklinePainter(
+                                  values: sessionCurve,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -383,6 +402,46 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ],
     );
   }
+}
+
+class _MiniSessionSparklinePainter extends CustomPainter {
+  final List<double> values;
+  final Color color;
+
+  _MiniSessionSparklinePainter({required this.values, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.length < 2) return;
+    final minV = values.reduce((a, b) => a < b ? a : b);
+    final maxV = values.reduce((a, b) => a > b ? a : b);
+    final span = (maxV - minV) < 0.01 ? 1.0 : (maxV - minV);
+
+    final path = Path();
+    for (int i = 0; i < values.length; i++) {
+      final x = (i / (values.length - 1)) * size.width;
+      final y = size.height - ((values[i] - minV) / span) * (size.height - 4) - 2;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniSessionSparklinePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.values != values;
 }
 
 class _InteractiveSparklinePainter extends CustomPainter {

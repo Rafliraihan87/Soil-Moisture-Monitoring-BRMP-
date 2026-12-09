@@ -1,8 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../services/device_service.dart';
 import '../theme/app_theme.dart';
 import 'auth_screen.dart';
 import 'main_shell.dart';
@@ -24,28 +22,27 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _bootstrap() async {
-    final deviceService = context.read<DeviceService>();
-
-    await Future.delayed(const Duration(milliseconds: 500));
+    await Future.delayed(const Duration(milliseconds: 400));
     if (!mounted) return;
-    setState(() => _statusText = 'Checking account & telemetry...');
+    setState(() => _statusText = 'Checking account session...');
 
-    final prefsFuture = SharedPreferences.getInstance();
-    final telemetryFuture = deviceService.fetchDeviceStatus();
-    final minSplashDelay = Future.delayed(const Duration(milliseconds: 1000));
+    bool hasValidSession = false;
 
-    final results = await Future.wait([prefsFuture, telemetryFuture, minSplashDelay]);
-    final prefs = results[0] as SharedPreferences;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final user = FirebaseAuth.instance.currentUser;
+      final bool rememberMe = prefs.getBool('citrisoil_remember_me') ?? true;
 
-    final user = FirebaseAuth.instance.currentUser;
-    final bool rememberMe = prefs.getBool('citrisoil_remember_me') ?? true;
+      if (user != null && !rememberMe) {
+        await FirebaseAuth.instance.signOut();
+      }
 
-    if (user != null && !rememberMe) {
-      await FirebaseAuth.instance.signOut();
+      hasValidSession = FirebaseAuth.instance.currentUser != null;
+    } catch (_) {
+      hasValidSession = FirebaseAuth.instance.currentUser != null;
     }
 
-    final bool hasValidSession = FirebaseAuth.instance.currentUser != null;
-
+    await Future.delayed(const Duration(milliseconds: 700));
     if (!mounted) return;
 
     final Widget nextScreen = hasValidSession ? const MainShell() : const AuthScreen();

@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
 import '../models/soil_models.dart';
 import '../services/device_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/botanical_widgets.dart';
 
-class MonitoringScreen extends StatelessWidget {
+class MonitoringScreen extends StatefulWidget {
   final VoidCallback onViewSavedSession;
   const MonitoringScreen({super.key, required this.onViewSavedSession});
+
+  @override
+  State<MonitoringScreen> createState() => _MonitoringScreenState();
+}
+
+class _MonitoringScreenState extends State<MonitoringScreen> {
+  bool _showMoistureChart = true;
 
   @override
   Widget build(BuildContext context) {
@@ -18,6 +25,7 @@ class MonitoringScreen extends StatelessWidget {
     final citrus = isDark ? AppColors.darkCitrus : AppColors.lightCitrus;
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
 
     final state = service.sessionState;
     final isMeasuring = state == SessionState.measuring;
@@ -35,6 +43,10 @@ class MonitoringScreen extends StatelessWidget {
         : (isMeasuring
             ? service.currentAvgTemp
             : (service.sessions.isNotEmpty ? service.sessions.first.avgTemp : service.liveTemp));
+
+    final chartValues = _showMoistureChart ? service.liveMoistureSeries : service.liveTempSeries;
+    final chartAccent = _showMoistureChart ? leaf : citrus;
+    final chartUnit = _showMoistureChart ? '%' : ' °C';
 
     // Aksi utama saat lingkaran tengah ditekan
     final VoidCallback? onRingTap = isMeasuring
@@ -56,7 +68,7 @@ class MonitoringScreen extends StatelessWidget {
                 : (state == SessionState.completed
                     ? 'Review the average or tap the ring to measure again.'
                     : 'Tap the center ring to read your soil sensors.'),
-            style: TextStyle(fontSize: 13, color: isDark ? AppColors.darkMuted : AppColors.lightMuted),
+            style: TextStyle(fontSize: 13, color: muted),
           ),
           const SizedBox(height: 14),
 
@@ -106,7 +118,7 @@ class MonitoringScreen extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                        color: active ? leaf : (isDark ? AppColors.darkMuted : AppColors.lightMuted),
+                        color: active ? leaf : muted,
                       ),
                     ),
                   ),
@@ -306,9 +318,93 @@ class MonitoringScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 14),
+
+            // Grafik Real-Time (Setiap 2 Detik saat Sesi Aktif)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _showMoistureChart ? 'Moisture stream' : 'Temperature stream',
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                          ),
+                          Text(
+                            isMeasuring ? 'LIVE · EVERY 2S' : 'RECENT SAMPLES',
+                            style: AppTheme.monoStyle(context, size: 9.5, color: chartAccent),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          _chartChip(
+                            label: 'Moist',
+                            active: _showMoistureChart,
+                            activeColor: leaf,
+                            border: border,
+                            onTap: () => setState(() => _showMoistureChart = true),
+                          ),
+                          const SizedBox(width: 6),
+                          _chartChip(
+                            label: 'Temp',
+                            active: !_showMoistureChart,
+                            activeColor: citrus,
+                            border: border,
+                            onTap: () => setState(() => _showMoistureChart = false),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 112,
+                    width: double.infinity,
+                    child: CustomPaint(
+                      painter: _LiveStreamChartPainter(
+                        values: chartValues,
+                        lineColor: chartAccent,
+                        gridColor: border,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${chartValues.length} SAMPLES',
+                        style: AppTheme.monoStyle(context, size: 9.5),
+                      ),
+                      Text(
+                        'Latest: ${chartValues.last.toStringAsFixed(1)}$chartUnit',
+                        style: AppTheme.monoStyle(
+                          context,
+                          size: 10,
+                          color: chartAccent,
+                          weight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
           ],
 
-          // Banner Peringatan Low-Battery Lockout / Wi-Fi Standby
+          // Banner Peringatan Low-Battery Lockout / MQTT Standby
           if (service.isBatteryDepleted) ...[
             _alertBanner(
               context,
@@ -321,15 +417,15 @@ class MonitoringScreen extends StatelessWidget {
           ] else if (!service.isOnline && state == SessionState.idle) ...[
             _alertBanner(
               context,
-              icon: Icons.wifi_off_rounded,
-              text: 'Connect to CitriSoil_ESP32 Wi-Fi (192.168.4.1) to sync live hardware sampling.',
+              icon: Icons.cloud_off_rounded,
+              text: 'Waiting for ESP32 status on MQTT broker (${DeviceService.mqttBroker}:${DeviceService.mqttPort}).',
               color: citrus,
               bg: isDark ? AppColors.darkCitrusSoft : AppColors.lightCitrusSoft,
             ),
             const SizedBox(height: 12),
           ],
 
-          // Info / Progress Card & Aksi Sekunder (tanpa tombol Start/Stop ganda di bawah)
+          // Info / Progress Card & Aksi Sekunder
           if (state == SessionState.idle)
             _infoBox(context, Icons.touch_app_outlined, 'Tap Start in the center ring above to begin sampling.')
           else if (state == SessionState.measuring)
@@ -377,12 +473,12 @@ class MonitoringScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             ScaleTapWrapper(
-              onTap: onViewSavedSession,
+              onTap: widget.onViewSavedSession,
               child: SizedBox(
                 width: double.infinity,
                 height: 48,
                 child: TextButton.icon(
-                  onPressed: onViewSavedSession,
+                  onPressed: widget.onViewSavedSession,
                   style: TextButton.styleFrom(
                     backgroundColor: isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft,
                     foregroundColor: leaf,
@@ -396,6 +492,34 @@ class MonitoringScreen extends StatelessWidget {
           ] else if (state == SessionState.stoppedEarly)
             _infoBox(context, Icons.info_outline, 'Stopped before a full 10 s window. Tap Restart in the ring to try again.'),
         ],
+      ),
+    );
+  }
+
+  Widget _chartChip({
+    required String label,
+    required bool active,
+    required Color activeColor,
+    required Color border,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: active ? activeColor.withOpacity(0.14) : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: active ? activeColor : border),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active ? activeColor : border,
+          ),
+        ),
       ),
     );
   }
@@ -570,5 +694,100 @@ class MonitoringScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _LiveStreamChartPainter extends CustomPainter {
+  final List<double> values;
+  final Color lineColor;
+  final Color gridColor;
+
+  _LiveStreamChartPainter({
+    required this.values,
+    required this.lineColor,
+    required this.gridColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+
+    for (int i = 0; i <= 2; i++) {
+      final y = (size.height / 2) * i;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    if (values.isEmpty) return;
+
+    final minV = values.reduce((a, b) => a < b ? a : b) - 1.0;
+    final maxV = values.reduce((a, b) => a > b ? a : b) + 1.0;
+    final span = (maxV - minV) == 0 ? 1.0 : (maxV - minV);
+
+    const double padX = 10;
+    const double padY = 12;
+    final plotW = (size.width - padX * 2).clamp(1.0, size.width);
+    final plotH = (size.height - padY * 2).clamp(1.0, size.height);
+
+    final points = <Offset>[];
+    for (int i = 0; i < values.length; i++) {
+      final x = values.length == 1
+          ? size.width / 2
+          : padX + (i / (values.length - 1)) * plotW;
+      final y = padY + plotH - ((values[i] - minV) / span) * plotH;
+      points.add(Offset(x, y));
+    }
+
+    if (points.length > 1) {
+      final fillPath = Path()..moveTo(points.first.dx, padY + plotH);
+      for (final p in points) {
+        fillPath.lineTo(p.dx, p.dy);
+      }
+      fillPath.lineTo(points.last.dx, padY + plotH);
+      fillPath.close();
+
+      final fillPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [lineColor.withOpacity(0.22), lineColor.withOpacity(0.0)],
+        ).createShader(Rect.fromLTWH(0, padY, size.width, plotH));
+      canvas.drawPath(fillPath, fillPaint);
+
+      final linePath = Path()..moveTo(points.first.dx, points.first.dy);
+      for (int i = 1; i < points.length; i++) {
+        linePath.lineTo(points[i].dx, points[i].dy);
+      }
+      canvas.drawPath(
+        linePath,
+        Paint()
+          ..color = lineColor
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..style = PaintingStyle.stroke,
+      );
+    }
+
+    for (int i = 0; i < points.length; i++) {
+      final isLatest = i == points.length - 1;
+      if (isLatest) {
+        canvas.drawCircle(points[i], 7, Paint()..color = lineColor.withOpacity(0.22));
+      }
+      canvas.drawCircle(points[i], isLatest ? 4.2 : 2.6, Paint()..color = lineColor);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiveStreamChartPainter oldDelegate) {
+    if (oldDelegate.lineColor != lineColor || oldDelegate.gridColor != gridColor) {
+      return true;
+    }
+    if (oldDelegate.values.length != values.length) return true;
+    for (int i = 0; i < values.length; i++) {
+      if (oldDelegate.values[i] != values[i]) return true;
+    }
+    return false;
   }
 }

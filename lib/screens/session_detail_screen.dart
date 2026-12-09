@@ -1,22 +1,30 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
 import '../models/soil_models.dart';
 import '../services/device_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/botanical_widgets.dart';
 
-class SessionDetailScreen extends StatelessWidget {
+class SessionDetailScreen extends StatefulWidget {
   final SoilSession session;
   const SessionDetailScreen({super.key, required this.session});
 
   @override
+  State<SessionDetailScreen> createState() => _SessionDetailScreenState();
+}
+
+class _SessionDetailScreenState extends State<SessionDetailScreen> {
+  bool _showMoisture = true;
+  int? _selectedSampleIdx;
+
+  @override
   Widget build(BuildContext context) {
     final service = context.watch<DeviceService>();
-    // Ambil versi sesi terbaru dari state agar perubahan metadata langsung terlihat
     final currentSession = service.sessions.firstWhere(
-      (s) => s.id == session.id,
-      orElse: () => session,
+      (s) => s.id == widget.session.id || s.sessionId == widget.session.sessionId,
+      orElse: () => widget.session,
     );
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -26,6 +34,17 @@ class SessionDetailScreen extends StatelessWidget {
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
 
+    final curveValues = _showMoisture
+        ? currentSession.effectiveMoistureSamples
+        : currentSession.effectiveTempSamples;
+    final curveAccent = _showMoisture ? leaf : citrus;
+    final curveUnit = _showMoisture ? '%' : ' °C';
+    final activeIdx = curveValues.isEmpty
+        ? 0
+        : (_selectedSampleIdx != null && _selectedSampleIdx! < curveValues.length
+            ? _selectedSampleIdx!
+            : curveValues.length - 1);
+
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
@@ -33,7 +52,6 @@ class SessionDetailScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top Bar: Back + Edit Metadata + Delete Session
               Row(
                 children: [
                   GestureDetector(
@@ -72,7 +90,6 @@ class SessionDetailScreen extends StatelessWidget {
               ),
               const SizedBox(height: 18),
 
-              // Hero Banner dengan Motif Topografi
               TopographicHeroCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -109,7 +126,7 @@ class SessionDetailScreen extends StatelessWidget {
               ),
               const SizedBox(height: 20),
 
-              // Field Notes Card (Editable Metadata)
+              // Field Notes Card
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -205,6 +222,114 @@ class SessionDetailScreen extends StatelessWidget {
               ),
               const SizedBox(height: 20),
 
+              // Grafik Per Pengukuran (Session Curve)
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Session curve', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                            Text(
+                              '${curveValues.length} POINTS · ${_showMoisture ? 'MOISTURE' : 'TEMPERATURE'}',
+                              style: AppTheme.monoStyle(context, size: 9.5, color: curveAccent),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            _metricChip(
+                              label: 'Moist',
+                              active: _showMoisture,
+                              activeColor: leaf,
+                              borderColor: border,
+                              inactiveColor: muted,
+                              onTap: () => setState(() {
+                                _showMoisture = true;
+                                _selectedSampleIdx = null;
+                              }),
+                            ),
+                            const SizedBox(width: 6),
+                            _metricChip(
+                              label: 'Temp',
+                              active: !_showMoisture,
+                              activeColor: citrus,
+                              borderColor: border,
+                              inactiveColor: muted,
+                              onTap: () => setState(() {
+                                _showMoisture = false;
+                                _selectedSampleIdx = null;
+                              }),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        return GestureDetector(
+                          onTapDown: (details) {
+                            if (curveValues.isEmpty) return;
+                            final dx = details.localPosition.dx;
+                            final width = constraints.maxWidth;
+                            int nearest = 0;
+                            double bestDist = double.infinity;
+                            for (int i = 0; i < curveValues.length; i++) {
+                              final px = curveValues.length == 1
+                                  ? width / 2
+                                  : (i / (curveValues.length - 1)) * (width - 24) + 12;
+                              final dist = (dx - px).abs();
+                              if (dist < bestDist) {
+                                bestDist = dist;
+                                nearest = i;
+                              }
+                            }
+                            HapticFeedback.selectionClick();
+                            setState(() => _selectedSampleIdx = nearest);
+                          },
+                          child: SizedBox(
+                            height: 120,
+                            width: double.infinity,
+                            child: CustomPaint(
+                              painter: _SessionCurvePainter(
+                                values: curveValues,
+                                selectedIndex: activeIdx,
+                                lineColor: curveAccent,
+                                gridColor: border,
+                                unit: curveUnit,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Point #${activeIdx + 1}', style: AppTheme.monoStyle(context, size: 10)),
+                        Text(
+                          '${curveValues[activeIdx].toStringAsFixed(1)}$curveUnit',
+                          style: AppTheme.monoStyle(context, size: 10.5, color: curveAccent, weight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+
               const Text('Sample range', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               const SizedBox(height: 12),
               _rangeCard(
@@ -231,6 +356,35 @@ class SessionDetailScreen extends StatelessWidget {
                 border,
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _metricChip({
+    required String label,
+    required bool active,
+    required Color activeColor,
+    required Color borderColor,
+    required Color inactiveColor,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: active ? activeColor.withOpacity(0.14) : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: active ? activeColor : borderColor),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active ? activeColor : inactiveColor,
           ),
         ),
       ),
@@ -441,4 +595,85 @@ class SessionDetailScreen extends StatelessWidget {
       ],
     );
   }
+}
+
+class _SessionCurvePainter extends CustomPainter {
+  final List<double> values;
+  final int selectedIndex;
+  final Color lineColor;
+  final Color gridColor;
+  final String unit;
+
+  _SessionCurvePainter({
+    required this.values,
+    required this.selectedIndex,
+    required this.lineColor,
+    required this.gridColor,
+    required this.unit,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+
+    const double topPad = 14;
+    const double bottomPad = 12;
+    final plotH = (size.height - topPad - bottomPad).clamp(1.0, size.height);
+
+    for (int i = 0; i <= 2; i++) {
+      final y = topPad + (plotH / 2) * i;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+
+    if (values.isEmpty) return;
+
+    final minV = values.reduce((a, b) => a < b ? a : b) - 0.8;
+    final maxV = values.reduce((a, b) => a > b ? a : b) + 0.8;
+    final span = (maxV - minV) == 0 ? 1.0 : (maxV - minV);
+
+    const double padX = 12;
+    final plotW = (size.width - padX * 2).clamp(1.0, size.width);
+
+    final points = <Offset>[];
+    for (int i = 0; i < values.length; i++) {
+      final x = values.length == 1
+          ? size.width / 2
+          : padX + (i / (values.length - 1)) * plotW;
+      final y = topPad + plotH - ((values[i] - minV) / span) * plotH;
+      points.add(Offset(x, y));
+    }
+
+    if (points.length > 1) {
+      final path = Path()..moveTo(points.first.dx, points.first.dy);
+      for (int i = 1; i < points.length; i++) {
+        path.lineTo(points[i].dx, points[i].dy);
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = lineColor
+          ..strokeWidth = 2.2
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..style = PaintingStyle.stroke,
+      );
+    }
+
+    for (int i = 0; i < points.length; i++) {
+      final active = i == selectedIndex;
+      if (active) {
+        canvas.drawCircle(points[i], 6.5, Paint()..color = lineColor.withOpacity(0.22));
+      }
+      canvas.drawCircle(points[i], active ? 4.0 : 2.8, Paint()..color = lineColor);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SessionCurvePainter oldDelegate) =>
+      oldDelegate.selectedIndex != selectedIndex ||
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.gridColor != gridColor ||
+      oldDelegate.values != values;
 }
