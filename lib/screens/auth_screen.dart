@@ -23,6 +23,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   bool _rememberMe = true;
   bool _agreeTerms = false;
+  bool _isTermsHovered = false;
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
   bool _isLoading = false;
@@ -481,20 +482,38 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: GestureDetector(
-                  onTap: () => setState(() => _agreeTerms = !_agreeTerms),
-                  child: RichText(
-                    text: TextSpan(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'I agree to the ',
                       style: TextStyle(fontSize: 12.5, color: muted, height: 1.35),
-                      children: [
-                        const TextSpan(text: 'I agree to the '),
-                        TextSpan(
-                          text: 'Terms and Conditions',
-                          style: TextStyle(color: leaf, fontWeight: FontWeight.w600),
-                        ),
-                      ],
                     ),
-                  ),
+                    MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      onEnter: (_) => setState(() => _isTermsHovered = true),
+                      onExit: (_) => setState(() => _isTermsHovered = false),
+                      child: GestureDetector(
+                        onTap: _showTermsAndConditions,
+                        child: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 150),
+                          curve: Curves.easeOut,
+                          style: TextStyle(
+                            fontSize: _isTermsHovered ? 13.5 : 12.5,
+                            color: leaf,
+                            fontWeight: _isTermsHovered ? FontWeight.w800 : FontWeight.w700,
+                            decoration: TextDecoration.underline,
+                            height: 1.35,
+                          ),
+                          child: const Text('Terms and Conditions'),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '.',
+                      style: TextStyle(fontSize: 12.5, color: muted, height: 1.35),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -531,6 +550,118 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  void _showTermsAndConditions() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final leaf = isDark ? AppColors.darkLeaf : AppColors.lightLeaf;
+    final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text(
+            'Terms and Conditions',
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+          ),
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(dialogContext).size.height * 0.62,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Please read these terms before creating your CitriSoil Monitor account.',
+                    style: TextStyle(fontSize: 13, color: muted, height: 1.5),
+                  ),
+                  const SizedBox(height: 18),
+                  _termsSection(
+                    '1. Acceptance of Terms',
+                    'By creating an account or using CitriSoil Monitor, you acknowledge that you have read and agree to these Terms and Conditions. If you do not agree, please do not create an account or use the application.',
+                    leaf,
+                  ),
+                  _termsSection(
+                    '2. Account Responsibility',
+                    'You are responsible for providing accurate registration information and keeping your account credentials confidential. You are responsible for activity performed through your account. Notify the application administrator if you believe your account has been accessed without permission.',
+                    leaf,
+                  ),
+                  _termsSection(
+                    '3. Application Purpose',
+                    'CitriSoil Monitor is designed to display soil monitoring information, including soil moisture and temperature readings, from a supported monitoring device. The application is provided as a monitoring aid and should not be treated as a substitute for professional assessment or direct inspection of the soil.',
+                    leaf,
+                  ),
+                  _termsSection(
+                    '4. Sensor Readings and Connectivity',
+                    'Displayed readings depend on the connected device, sensor condition, calibration, power, and network connection. Readings may be delayed, unavailable, or inaccurate. You should verify important measurements independently before making decisions based on them.',
+                    leaf,
+                  ),
+                  _termsSection(
+                    '5. Acceptable Use',
+                    'You agree to use the application responsibly and only for its intended monitoring purpose. Do not attempt to disrupt the application, interfere with connected devices or services, access another person’s account, or misuse the application.',
+                    leaf,
+                  ),
+                  _termsSection(
+                    '6. Service Availability',
+                    'Some application features may depend on internet access, the monitoring device, and supporting services. We cannot guarantee uninterrupted availability or that every feature will always operate without errors.',
+                    leaf,
+                  ),
+                  _termsSection(
+                    '7. Changes to These Terms',
+                    'These Terms and Conditions may be updated when the application or its features change. Continued use of the application after updated terms are made available means that you accept the revised terms.',
+                    leaf,
+                  ),
+                  _termsSection(
+                    '8. Contact and Support',
+                    'If you have questions or encounter a problem while using CitriSoil Monitor, contact the application administrator or the person responsible for providing the application.',
+                    leaf,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(
+                'I Understand',
+                style: TextStyle(color: leaf, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _termsSection(String title, String description, Color leaf) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: leaf,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            description,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.5,
+              color: Theme.of(context).textTheme.bodyMedium?.color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
