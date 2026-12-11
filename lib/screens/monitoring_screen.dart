@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
@@ -16,6 +17,7 @@ class MonitoringScreen extends StatefulWidget {
 
 class _MonitoringScreenState extends State<MonitoringScreen> {
   bool _showMoistureChart = true;
+  static const List<int> _durationPresets = [1, 2, 3, 5];
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +32,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
     final state = service.sessionState;
     final isMeasuring = state == SessionState.measuring;
     final isAveraged = isMeasuring && service.elapsedSeconds >= DeviceService.windowTargetSeconds;
-    final progress = (service.elapsedSeconds / DeviceService.windowTargetSeconds).clamp(0.0, 1.0);
+    final progress = (service.elapsedSeconds / service.targetDurationSeconds).clamp(0.0, 1.0);
 
     final displayMoist = state == SessionState.completed && service.lastCompletedSession != null
         ? service.lastCompletedSession!.avgMoisture
@@ -51,15 +53,13 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
     // Aksi utama saat lingkaran tengah ditekan
     final VoidCallback? onRingTap = isMeasuring
         ? () => service.stopMeasurement()
-        : (service.isBatteryDepleted ? null : () => service.startMeasurement());
+        : (service.isBatteryDepleted ? null : () => _showStartSetupSheet(context, service));
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('02 / FIELD INSTRUMENT', style: AppTheme.monoStyle(context, size: 10, color: leaf)),
-          const SizedBox(height: 4),
           const Text('Monitoring', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(
@@ -67,64 +67,8 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                 ? 'Tap the center ring to stop and save.'
                 : (state == SessionState.completed
                     ? 'Review the average or tap the ring to measure again.'
-                    : 'Tap the center ring to read your soil sensors.'),
+                    : 'Tap the center ring to pick plot & duration and start.'),
             style: TextStyle(fontSize: 13, color: muted),
-          ),
-          const SizedBox(height: 14),
-
-          // Plot / Plant Selector Chips
-          SizedBox(
-            height: 36,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: service.plantOptions.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, idx) {
-                if (idx == service.plantOptions.length) {
-                  return GestureDetector(
-                    onTap: isMeasuring ? null : () => _showAddPlotDialog(context, service),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: border),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.add_rounded, size: 15, color: leaf),
-                          const SizedBox(width: 4),
-                          Text('Add plot', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: leaf)),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-                final plant = service.plantOptions[idx];
-                final active = plant == service.selectedPlant;
-                return GestureDetector(
-                  onTap: isMeasuring ? null : () => service.selectPlant(plant),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: active ? (isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft) : surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: active ? leaf : border),
-                    ),
-                    child: Text(
-                      plant,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                        color: active ? leaf : muted,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
           ),
           const SizedBox(height: 16),
 
@@ -137,7 +81,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'SESSION · ${service.selectedPlant.toUpperCase()}',
+                      'SESSION · ${service.selectedPlant.toUpperCase()} (${service.selectedDurationMinutes}M)',
                       style: AppTheme.monoStyle(context, size: 10, color: AppColors.darkLeaf),
                     ),
                     Row(
@@ -259,7 +203,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                       ),
                     ),
                     Text(
-                      _statusRightLabel(state, isAveraged),
+                      _statusRightLabel(state, isAveraged, service.selectedDurationMinutes),
                       style: AppTheme.monoStyle(context, size: 10, color: Colors.white70),
                     ),
                   ],
@@ -427,7 +371,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
 
           // Info / Progress Card & Aksi Sekunder
           if (state == SessionState.idle)
-            _infoBox(context, Icons.touch_app_outlined, 'Tap Start in the center ring above to begin sampling.')
+            _infoBox(context, Icons.touch_app_outlined, 'Tap Start in the center ring to choose plant & duration.')
           else if (state == SessionState.measuring)
             Container(
               padding: const EdgeInsets.all(14),
@@ -446,7 +390,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                         child: Text(
                           isAveraged
                               ? 'Window complete. Tap the center ring to stop and save.'
-                              : 'Sampling in progress. Keep probe steady for ~10 seconds.',
+                              : 'Sampling ${service.selectedPlant} (${service.selectedDurationMinutes} min target).',
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
@@ -496,6 +440,207 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
     );
   }
 
+  Future<void> _showStartSetupSheet(BuildContext context, DeviceService service) async {
+    String tempPlant = service.selectedPlant;
+    int tempDuration = service.selectedDurationMinutes;
+    final customPlants = List<String>.from(service.plantOptions);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final isDark = Theme.of(ctx).brightness == Brightness.dark;
+            final leaf = isDark ? AppColors.darkLeaf : AppColors.lightLeaf;
+            final leafSoft = isDark ? AppColors.darkLeafSoft : AppColors.lightLeafSoft;
+            final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+            final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+            final muted = isDark ? AppColors.darkMuted : AppColors.lightMuted;
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                20 + MediaQuery.of(ctx).viewInsets.bottom,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: border,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Start measurement',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Select the plant/plot and target duration before starting.',
+                    style: TextStyle(fontSize: 12.5, color: muted),
+                  ),
+                  const SizedBox(height: 18),
+
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('PLANT / PLOT', style: AppTheme.monoStyle(ctx, size: 10, color: leaf)),
+                      GestureDetector(
+                        onTap: () async {
+                          final created = await _promptNewPlotName(ctx);
+                          if (created != null && created.isNotEmpty) {
+                            setModalState(() {
+                              if (!customPlants.contains(created)) {
+                                customPlants.add(created);
+                              }
+                              tempPlant = created;
+                            });
+                          }
+                        },
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.add_rounded, size: 15, color: leaf),
+                            const SizedBox(width: 2),
+                            Text(
+                              'Add plot',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: leaf),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: customPlants.map((plant) {
+                      final active = plant == tempPlant;
+                      return GestureDetector(
+                        onTap: () => setModalState(() => tempPlant = plant),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: active ? leafSoft : surface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: active ? leaf : border),
+                          ),
+                          child: Text(
+                            plant,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                              color: active ? leaf : muted,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 18),
+
+                  Text('DURATION (MINUTES)', style: AppTheme.monoStyle(ctx, size: 10, color: leaf)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: _durationPresets.map((minVal) {
+                      final active = minVal == tempDuration;
+                      return Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(right: minVal == _durationPresets.last ? 0 : 8),
+                          child: GestureDetector(
+                            onTap: () => setModalState(() => tempDuration = minVal),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: active ? leafSoft : surface,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: active ? leaf : border),
+                              ),
+                              child: Text(
+                                '$minVal min',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                                  color: active ? leaf : muted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 22),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(sheetCtx);
+                        service.startMeasurement(
+                          plantName: tempPlant,
+                          durationMinutes: tempDuration,
+                        );
+                      },
+                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                      label: Text(
+                        'Start · $tempPlant ($tempDuration min)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<String?> _promptNewPlotName(BuildContext context) async {
+    final ctrl = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add plot / plant', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(hintText: 'e.g. Blok B-2 / Jeruk Bali'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    return result;
+  }
+
   Widget _chartChip({
     required String label,
     required bool active,
@@ -520,34 +665,6 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
             color: active ? activeColor : border,
           ),
         ),
-      ),
-    );
-  }
-
-  void _showAddPlotDialog(BuildContext context, DeviceService service) {
-    final ctrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add plot / plant', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-        content: TextField(
-          controller: ctrl,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(hintText: 'e.g. Blok B-2 / Jeruk Bali'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () {
-              final name = ctrl.text.trim();
-              if (name.isNotEmpty) {
-                service.selectPlant(name);
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
@@ -591,10 +708,10 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
     }
   }
 
-  String _statusRightLabel(SessionState state, bool isAveraged) {
+  String _statusRightLabel(SessionState state, bool isAveraged, int minutes) {
     switch (state) {
       case SessionState.idle:
-        return 'No live sampling';
+        return 'Target: $minutes min';
       case SessionState.measuring:
         return isAveraged ? 'Average available' : 'First ~10 s window';
       case SessionState.completed:

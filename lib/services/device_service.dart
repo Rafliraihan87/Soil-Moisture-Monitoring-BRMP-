@@ -63,6 +63,7 @@ class DeviceService extends ChangeNotifier {
   SoilSession? lastCompletedSession;
 
   List<SoilSession> sessions = [];
+  int get targetDurationSeconds => max(windowTargetSeconds, selectedDurationMinutes * 60);
 
   DeviceService() {
     _initService();
@@ -264,7 +265,7 @@ class DeviceService extends ChangeNotifier {
             if (data['sample_index'] != null) {
               activeSampleCount = (data['sample_index'] as num).toInt();
             }
-            if (sessionState == SessionState.measuring) {
+            if (sessionState == SessionState.measuring || activeSessionId != null) {
               _sampleMoistures.add(liveMoisture);
               _sampleTemps.add(liveTemp);
             }
@@ -303,6 +304,16 @@ class DeviceService extends ChangeNotifier {
             (s) => s.sessionId == mergedIncoming.sessionId || s.id == mergedIncoming.id,
           );
 
+          final prevMoist = existingIdx != -1 ? sessions[existingIdx].moistureSamples : const <double>[];
+          final prevTemp = existingIdx != -1 ? sessions[existingIdx].tempSamples : const <double>[];
+
+          final bestMoist = mergedIncoming.moistureSamples.length >= prevMoist.length
+              ? mergedIncoming.moistureSamples
+              : prevMoist;
+          final bestTemp = mergedIncoming.tempSamples.length >= prevTemp.length
+              ? mergedIncoming.tempSamples
+              : prevTemp;
+
           if (existingIdx == -1) {
             sessions.insert(0, mergedIncoming);
           } else {
@@ -321,8 +332,8 @@ class DeviceService extends ChangeNotifier {
               avgTemp: mergedIncoming.avgTemp,
               minTemp: mergedIncoming.minTemp,
               maxTemp: mergedIncoming.maxTemp,
-              moistureSamples: mergedIncoming.moistureSamples,
-              tempSamples: mergedIncoming.tempSamples,
+              moistureSamples: bestMoist,
+              tempSamples: bestTemp,
             );
           }
 
@@ -407,6 +418,7 @@ class DeviceService extends ChangeNotifier {
   void selectDurationMinutes(int minutes) {
     if (sessionState == SessionState.measuring) return;
     selectedDurationMinutes = minutes;
+    HapticFeedback.selectionClick();
     notifyListeners();
   }
 
@@ -421,8 +433,18 @@ class DeviceService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> startMeasurement() async {
+  Future<void> startMeasurement({String? plantName, int? durationMinutes}) async {
     if (isBatteryDepleted) return;
+
+    if (plantName != null && plantName.trim().isNotEmpty) {
+      selectedPlant = plantName.trim();
+      if (!plantOptions.contains(selectedPlant)) {
+        plantOptions.add(selectedPlant);
+      }
+    }
+    if (durationMinutes != null && durationMinutes > 0) {
+      selectedDurationMinutes = durationMinutes;
+    }
 
     HapticFeedback.mediumImpact();
     final newSessionId = 'SES_${DateTime.now().millisecondsSinceEpoch}';

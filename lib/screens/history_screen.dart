@@ -16,7 +16,7 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   bool showMoisture = true;
-  String selectedFilterPlot = 'All';
+  String? selectedFilterPlot;
   int? selectedPointIndex;
 
   @override
@@ -24,11 +24,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final service = context.watch<DeviceService>();
     final allSessions = service.sessions;
 
-    final filterOptions = <String>{'All', ...service.plantOptions, ...allSessions.map((s) => s.plantName)}.toList();
+    final filterOptions = <String>{
+      ...service.plantOptions,
+      ...allSessions.map((s) => s.plantName),
+    }.where((p) => p.trim().isNotEmpty).toList();
 
-    final sessions = selectedFilterPlot == 'All'
-        ? allSessions
-        : allSessions.where((s) => s.plantName.toLowerCase() == selectedFilterPlot.toLowerCase()).toList();
+    final activePlot = (selectedFilterPlot != null && filterOptions.contains(selectedFilterPlot))
+        ? selectedFilterPlot!
+        : (filterOptions.isNotEmpty ? filterOptions.first : 'Jeruk Keprok');
+
+    final sessions = allSessions
+        .where((s) => s.plantName.toLowerCase() == activePlot.toLowerCase())
+        .toList();
 
     final chronological = sessions.reversed.toList();
 
@@ -61,17 +68,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('03 / SAVED MEASUREMENTS', style: AppTheme.monoStyle(context, size: 10, color: leaf)),
           const SizedBox(height: 4),
           const Text('History', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(
-            'Compare soil readings across saved sessions.',
+            'Readings grouped by plant or block ($activePlot).',
             style: TextStyle(fontSize: 13, color: muted),
           ),
           const SizedBox(height: 14),
 
-          // Plot Filter Chips
+          // Kategori Tanaman / Blok (Tanpa Opsi All)
           SizedBox(
             height: 34,
             child: ListView.separated(
@@ -80,7 +86,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (context, idx) {
                 final plot = filterOptions[idx];
-                final active = plot == selectedFilterPlot;
+                final active = plot == activePlot;
                 return GestureDetector(
                   onTap: () {
                     HapticFeedback.selectionClick();
@@ -150,12 +156,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    'No sessions for $selectedFilterPlot',
+                    'No sessions for $activePlot',
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Select another plot filter or start a new measurement on this block.',
+                    'Switch to another plant category or start a measurement for $activePlot.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12.5, color: muted),
                   ),
@@ -163,7 +169,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ),
             )
           else ...[
-            // Interactive Chart Card dengan Animasi Garis
+            // Grafik Khusus Tanaman Terpilih
             StaggeredEntrance(
               index: 0,
               child: Container(
@@ -179,7 +185,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(showMoisture ? 'Soil moisture' : 'Soil temperature', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                        Text(
+                          '${showMoisture ? 'Moisture' : 'Temperature'} · $activePlot',
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
                         Text(dateRangeText, style: AppTheme.monoStyle(context, size: 10)),
                       ],
                     ),
@@ -210,7 +219,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             height: 150,
                             width: double.infinity,
                             child: TweenAnimationBuilder<double>(
-                              key: ValueKey('$showMoisture-$selectedFilterPlot-${values.length}'),
+                              key: ValueKey('$showMoisture-$activePlot-${values.length}'),
                               tween: Tween<double>(begin: 0.0, end: 1.0),
                               duration: const Duration(milliseconds: 520),
                               curve: Curves.easeOutCubic,
@@ -242,7 +251,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         children: [
                           Text(DateFormat('dd MMM').format(chronological.first.timestamp).toUpperCase(), style: AppTheme.monoStyle(context, size: 9.5)),
                           Text(
-                            '${DateFormat('dd MMM · HH:mm').format(chronological[activeIdx].timestamp).toUpperCase()} (${chronological[activeIdx].plantName})',
+                            DateFormat('dd MMM · HH:mm').format(chronological[activeIdx].timestamp).toUpperCase(),
                             style: AppTheme.monoStyle(context, size: 9.5, color: accent, weight: FontWeight.w600),
                           ),
                           Text(DateFormat('dd MMM').format(chronological.last.timestamp).toUpperCase(), style: AppTheme.monoStyle(context, size: 9.5)),
@@ -267,7 +276,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Measurement sessions', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                Text('$activePlot sessions', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                 Text('${sessions.length} SESSIONS', style: AppTheme.monoStyle(context, size: 10)),
               ],
             ),
@@ -290,7 +299,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     final item = sessions[i];
                     final sessionCurve = showMoisture ? item.effectiveMoistureSamples : item.effectiveTempSamples;
                     return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => SessionDetailScreen(session: item)),
@@ -306,19 +315,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       ),
                       title: Text(
                         '${DateFormat('dd MMM yyyy').format(item.timestamp)} · ${item.plantName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                       ),
                       subtitle: Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Row(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
                               '${DateFormat('HH:mm').format(item.timestamp)} · ~${item.durationSeconds} s',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: AppTheme.monoStyle(context, size: 10),
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(height: 5),
                             SizedBox(
-                              width: 58,
+                              width: 72,
                               height: 18,
                               child: CustomPaint(
                                 painter: _MiniSessionSparklinePainter(
@@ -337,12 +352,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             '${item.avgMoisture.toStringAsFixed(1)}% · ${item.avgTemp.toStringAsFixed(1)} °C',
                             style: AppTheme.monoStyle(
                               context,
-                              size: 11,
+                              size: 10.5,
                               color: isDark ? AppColors.darkText : AppColors.lightText,
                               weight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 2),
                           const Icon(Icons.chevron_right_rounded, size: 18),
                         ],
                       ),
@@ -357,7 +372,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 Icon(Icons.info_outline, size: 14, color: muted),
                 const SizedBox(width: 6),
                 Text(
-                  'Tap any chart point or a session to inspect its readings.',
+                  'Tap any session to inspect its readings.',
                   style: TextStyle(fontSize: 11.5, color: muted),
                 ),
               ],
